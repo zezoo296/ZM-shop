@@ -5,9 +5,11 @@ const globalForAxios = globalThis;
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
-const baseURL = isDevelopment
-  ? `${process.env.NEXT_PUBLIC_LOCAL_URL}/api/v1`
-  : `${process.env.NEXT_PUBLIC_API_URL}/api/v1`;
+const baseURL =
+  (typeof window === "undefined" && process.env.API_URL) ||
+  (isDevelopment
+    ? `${process.env.NEXT_PUBLIC_LOCAL_URL}/api/v1`
+    : `${process.env.NEXT_PUBLIC_API_URL}/api/v1`);
 
 export const apiClient =
   globalForAxios.apiClient ??

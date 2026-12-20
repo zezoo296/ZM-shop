@@ -140,7 +140,23 @@ export const getOne = (Model, filter = null, populateOptions = null) =>
         await redis.setEx(redisKey, 3600, JSON.stringify(document));
       }
     } else {
-      document = JSON.parse(cachedValue);
+      try {
+        document = JSON.parse(cachedValue);
+      } catch (err) {
+        console.error("[redis] cache parse failed; treating as miss", err?.message || err);
+        document = await query;
+
+        if (!document) {
+          return res.status(404).json({
+            status: "Fail",
+            message: "Document not found",
+          });
+        }
+
+        if (redisKey) {
+          await redis.setEx(redisKey, 3600, JSON.stringify(document));
+        }
+      }
     }
 
     res.status(200).json({

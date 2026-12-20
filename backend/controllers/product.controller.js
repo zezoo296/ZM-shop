@@ -408,24 +408,34 @@ export const getProductsByCategory = catchAsync(async (req, res, next) => {
 export const getBestSellerProducts = catchAsync(async (req, res, next) => {
   let bestSellers;
   const cached = await redis.get("products:bestSellers");
-  if (!cached) {
-    bestSellers = await Product.find({ isBestSeller: true });
-    redis.setEx("products:bestSellers", 300, JSON.stringify(bestSellers));
+  if (cached) {
+    try {
+      bestSellers = JSON.parse(cached);
+    } catch (err) {
+      console.error("[redis] cache parse failed; treating as miss", err?.message || err);
+    }
   }
-  else
-    bestSellers = JSON.parse(cached);
+  if (!bestSellers) {
+    bestSellers = await Product.find({ isBestSeller: true });
+    await redis.setEx("products:bestSellers", 300, JSON.stringify(bestSellers));
+  }
   res.json({ data: bestSellers });
 });
 
 export const getFeaturedProducts = catchAsync(async (req, res, next) => {
   let featured;
   const cached = await redis.get("products:featured");
-  if (!cached) {
-    featured = await Product.find({ isFeatured: true });
-    redis.setEx("products:featured", 300, JSON.stringify(featured));
+  if (cached) {
+    try {
+      featured = JSON.parse(cached);
+    } catch (err) {
+      console.error("[redis] cache parse failed; treating as miss", err?.message || err);
+    }
   }
-  else
-    featured = JSON.parse(cached);
+  if (!featured) {
+    featured = await Product.find({ isFeatured: true });
+    await redis.setEx("products:featured", 300, JSON.stringify(featured));
+  }
   res.json({ data: featured });
 });
 

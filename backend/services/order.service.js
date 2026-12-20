@@ -159,6 +159,10 @@ export const cancelOrderService = async (userId, orderId, adminUsage = false) =>
             await order.save({ session });
 
             try {
+                if (!stripe) {
+                    throw new AppError("Stripe is not configured", 503);
+                }
+
                 await stripe.refunds.create({
                     payment_intent: order.stripePaymentIntentId,
                     reason: 'requested_by_customer'

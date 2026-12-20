@@ -7,6 +7,10 @@ import Order from "../models/order.model.js";
 import AppError from "../util/appError.js";
 
 export const createCheckoutSession = catchAsync(async (req, res, next) => {
+    if (!stripe) {
+        return next(new AppError("Stripe payments are not configured", 503));
+    }
+
     const cart = req.cart;
     const subtotal = cart.items.reduce((sum, item) =>
         sum + item.variant.price * item.quantity, 0
@@ -86,6 +90,10 @@ const refundWithIdempotency = (paymentIntentId, idempotencySuffix) => {
 };
 
 export const stripeWebhook = async (req, res) => {
+    if (!stripe) {
+        return res.status(503).send("Stripe is not configured");
+    }
+
     const sig = req.headers["stripe-signature"];
 
     let event;

@@ -1,61 +1,48 @@
-import mongoose from "mongoose";
 import app from "./app.js";
-import { connectRedis } from "./redis/client.js";
+import mongoose from "mongoose";
+import { connectRedis, disconnectRedis } from "./redis/client.js";
+//db connection
 
-const MONGO_URI = process.env.MONGO_URI;
-
-if (!MONGO_URI) {
-  throw new Error("MONGO_URI environment variable is required");
-}
-
-// Global cache for serverless environment
-let cached = global.mongoose;
-
-if (!cached) {
-  cached = global.mongoose = { conn: null, promise: null };
-}
-
-async function connectDb() {
-  if (cached.conn) {
-    return cached.conn;
-  }
-
-  if (!cached.promise) {
-    const opts = {
-      bufferCommands: false,
-      serverSelectionTimeoutMS: 5000,
-      maxPoolSize: 10,
-    };
-
-    cached.promise = mongoose.connect(MONGO_URI, opts).then(async (mongoose) => {
-      console.log("MongoDB connected");
-
-      await connectRedis();
-      console.log("Redis connected");
-
-      return mongoose;
-    });
-  }
-
+const connectDb = async () => {
   try {
-    cached.conn = await cached.promise;
-  } catch (e) {
-    cached.promise = null;
-    throw e;
-  }
-
-  return cached.conn;
-}
-
-// Create the handler for Vercel
-export default async function handler(req, res) {
-  try {
-    await connectDb();
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log("MongoDB connection successful");
   } catch (err) {
-    console.error("DB connection failed:", err);
-    return res.status(500).json({ error: "Database connection failed" });
+    console.error("Couldn't connect to MongoDB");
+    console.error(err);
+    process.exit(1);
   }
 
-  // Pass to Express
-  return app(req, res);
-}
+  // Redis is optional: never block or fail startup if it is unavailable.
+  try {
+    await connectRedis();
+  } catch (err) {
+    console.error("[redis] startup error; continuing without cache", err?.message || err);
+  }
+};
+
+const port = process.env.PORT || 5000;
+const host = "0.0.0.0";
+
+const server = app.listen(port, host, () => {
+  console.log(`server initiated at ${host}:${port}`);
+  connectDb();
+});
+
+const shutdown = async (signal) => {
+  console.log(`${signal} received, shutting down`);
+  try {
+    await disconnectRedis();
+  } finally {
+    server.close(() => process.exit(0));
+    // Fallback in case server.close hangs
+    setTimeout(() => process.exit(0), 5000).unref();
+  }
+};
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
+});

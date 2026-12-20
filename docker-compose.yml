@@ -1,0 +1,117 @@
+services:
+  mongo:
+    image: mongo:6.0
+    container_name: zm-shop-mongo
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  mongo-init-replica:
+    image: mongo:6.0
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - bash
+      - -lc
+      - |
+        mongosh --host mongo:27017 --quiet --eval '
+          try {
+            rs.status();
+            print("replica set already initialized");
+          } catch (e) {
+            rs.initiate({_id: "rs0", members: [{ _id: 0, host: "mongo:27017" }]});
+            print("replica set initialized");
+          }
+        '
+
+  redis:
+    image: redis:7-alpine
+    container_name: zm-shop-redis
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    container_name: zm-shop-backend
+    build:
+      context: ./backend
+      target: dev
+    environment:
+      NODE_ENV: development
+      PORT: 5000
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/zm_shop_db?replicaSet=rs0}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_me}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      RESET_PASSWORD_EXPIRES_IN: ${RESET_PASSWORD_EXPIRES_IN:-600000}
+      DEVELOPMENT_URL: ${DEVELOPMENT_URL:-http://localhost:3000}
+      PRODUCTION_URL: ${PRODUCTION_URL:-http://localhost:3000}
+      BACK_DEVELOPMENT_URL: ${BACK_DEVELOPMENT_URL:-http://localhost:5000}
+      BACK_PRODUCTION_URL: ${BACK_PRODUCTION_URL:-http://localhost:5000}
+      USER_ROLE_ID: ${USER_ROLE_ID:-}
+      ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-}
+      VENDOR_ROLE_ID: ${VENDOR_ROLE_ID:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@example.com}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI_DEV: ${GOOGLE_REDIRECT_URI_DEV:-http://localhost:5000/api/v1/auth/google/callback}
+      GOOGLE_REDIRECT_URI_PROD: ${GOOGLE_REDIRECT_URI_PROD:-http://localhost:5000/api/v1/auth/google/callback}
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    depends_on:
+      mongo-init-replica:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    command: npm run dev
+
+  frontend:
+    container_name: zm-shop-frontend
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000}
+      NEXT_PUBLIC_LOCAL_URL: ${NEXT_PUBLIC_LOCAL_URL:-http://localhost:5000}
+      NEXT_PUBLIC_IMAGES_URL: ${NEXT_PUBLIC_IMAGES_URL:-http://localhost:5000/images}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+      API_URL: ${API_URL:-http://backend:5000/api/v1}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - backend
+    command: npm run dev -- --hostname 0.0.0.0 --port 3000
+
+volumes:
+  mongo_data:
+  redis_data:
