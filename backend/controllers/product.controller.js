@@ -55,6 +55,23 @@ const normalizeToArray = (value) => {
 
 const uniqueStrings = (values = []) => [...new Set(values)];
 
+// Home-page bestseller/featured cards only need these fields.
+const PRODUCT_CARD_FIELDS = [
+  "_id",
+  "title",
+  "slug",
+  "coverImage",
+  "isBestSeller",
+  "isFeatured",
+  "ratingStats.average",
+  "ratingStats.count",
+  "defaultVariant.sku",
+  "defaultVariant.attributeValues",
+  "defaultVariant.price",
+  "defaultVariant.stock",
+  "defaultVariant.isActive",
+].join(" ");
+
 export const productSanitizer = (req, res, next) => {
   try {
     // If using old nested approach: req.body.data contains JSON
@@ -416,7 +433,9 @@ export const getBestSellerProducts = catchAsync(async (req, res, next) => {
     }
   }
   if (!bestSellers) {
-    bestSellers = await Product.find({ isBestSeller: true });
+    bestSellers = await Product.find({ isBestSeller: true })
+      .select(PRODUCT_CARD_FIELDS)
+      .lean({ flattenMaps: true });
     await redis.setEx("products:bestSellers", 300, JSON.stringify(bestSellers));
   }
   res.json({ data: bestSellers });
@@ -433,7 +452,9 @@ export const getFeaturedProducts = catchAsync(async (req, res, next) => {
     }
   }
   if (!featured) {
-    featured = await Product.find({ isFeatured: true });
+    featured = await Product.find({ isFeatured: true })
+      .select(PRODUCT_CARD_FIELDS)
+      .lean({ flattenMaps: true });
     await redis.setEx("products:featured", 300, JSON.stringify(featured));
   }
   res.json({ data: featured });
